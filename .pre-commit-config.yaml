@@ -1,0 +1,146 @@
+# .pre-commit-config.yaml
+#
+# All hooks are local: tools come from the project venv or from the machine (gitleaks, trivy).
+# One source of versions, no downloads from GitHub, works in an offline customer environment.
+# `uv run` finds the venv tools even when the venv is not activated (commits from an IDE).
+
+default_install_hook_types: [pre-commit, pre-push]
+
+repos:
+
+  # ===================================================================================
+  # Common (pre-commit-hooks package)
+  # ===================================================================================
+  - repo: local
+    hooks:
+      - id: no-commit-to-branch
+        name: no commit to main
+        entry: uv run --frozen no-commit-to-branch --branch main
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: trailing-whitespace
+        name: trim trailing whitespace
+        entry: uv run --frozen trailing-whitespace-fixer
+        language: system
+        types: [text]
+      - id: end-of-file-fixer
+        name: fix end of files
+        entry: uv run --frozen end-of-file-fixer
+        language: system
+        types: [text]
+      - id: mixed-line-ending
+        name: force LF line endings
+        entry: uv run --frozen mixed-line-ending --fix=lf
+        language: system
+        types: [text]
+        exclude: \.(bat|cmd|ps1)$
+      - id: check-merge-conflict
+        name: check for merge conflict markers
+        entry: uv run --frozen check-merge-conflict
+        language: system
+        types: [text]
+      - id: check-case-conflict
+        name: check for case conflicts (macOS, Windows)
+        entry: uv run --frozen check-case-conflict
+        language: system
+      - id: check-added-large-files
+        name: check for added large files
+        entry: uv run --frozen check-added-large-files --maxkb=1024
+        language: system
+      - id: check-toml
+        name: check toml
+        entry: uv run --frozen check-toml
+        language: system
+        types: [toml]
+      - id: check-json
+        name: check json
+        entry: uv run --frozen check-json
+        language: system
+        types: [json]
+        # JSON with comments
+        exclude: ^(.*tsconfig.*\.json|\.vscode/.*\.json)$
+      - id: codespell
+        name: codespell
+        entry: uv run --frozen codespell
+        language: system
+        types: [text]
+
+  # ===================================================================================
+  # Secrets (gitleaks binary from the machine)
+  # ===================================================================================
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks
+        entry: gitleaks git --pre-commit --staged --redact --no-banner --verbose
+        language: system
+        pass_filenames: false
+
+  # ===================================================================================
+  # uv: lock file is up to date, requirements*.txt for pip-only environments
+  # always_run: fast, and `just setup` creates the files before the first commit
+  # ===================================================================================
+  - repo: local
+    hooks:
+      - id: uv-lock-check
+        name: uv.lock matches pyproject.toml
+        entry: uv lock --check
+        language: system
+        always_run: true
+        pass_filenames: false
+      - id: uv-export
+        name: export requirements.txt
+        entry: uv export --frozen --quiet --no-dev --no-emit-project --output-file requirements.txt
+        language: system
+        always_run: true
+        pass_filenames: false
+      - id: uv-export-dev
+        name: export requirements-dev.txt
+        entry: uv export --frozen --quiet --only-group dev --no-emit-project --output-file requirements-dev.txt
+        language: system
+        always_run: true
+        pass_filenames: false
+
+  # ===================================================================================
+  # TypeScript (tools from node_modules)
+  # ===================================================================================
+  - repo: local
+    hooks:
+      - id: biome
+        name: biome check
+        entry: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true
+        language: system
+        types_or: [javascript, jsx, ts, tsx, json]
+        require_serial: true
+      - id: tsc
+        name: tsc --noEmit
+        entry: pnpm exec tsc --noEmit
+        language: system
+        types_or: [ts, tsx]
+        pass_filenames: false
+
+  # ===================================================================================
+  # YAML (settings in .yamllint)
+  # ===================================================================================
+  - repo: local
+    hooks:
+      - id: yamllint
+        name: yamllint
+        entry: uv run --frozen yamllint
+        language: system
+        types: [yaml]
+
+  # ===================================================================================
+  # Vulnerabilities and misconfigurations (trivy binary from the machine, settings in trivy.yaml)
+  # Runs on push, not on every commit: it is slower and needs the vulnerability DB
+  # ===================================================================================
+  - repo: local
+    hooks:
+      - id: trivy
+        name: trivy fs
+        entry: trivy fs --quiet .
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

@@ -1,0 +1,57 @@
+# Actions are pinned to full commit SHAs, not tags: a tag can be moved to malicious code
+# (trivy-action, March 2026). Renovate updates the SHAs together with the version comments.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # gitleaks scans the whole history
+
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e  # v10.4.1
+        with:
+          version: "0.13.12"
+          enable-cache: true
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install gitleaks and trivy
+        run: |
+          sh scripts/ci/install-tools.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: |
+          uv sync --frozen
+          pnpm install --frozen-lockfile
+
+      - name: pre-commit
+        # no-commit-to-branch protects local work, CI also runs on main
+        # gitleaks runs below on the whole history
+        env:
+          SKIP: no-commit-to-branch,gitleaks
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+
+      - name: gitleaks
+        run: gitleaks git --redact --no-banner --verbose .
+
+      - name: vitest
+        run: pnpm test
+
+      - name: trivy fs
+        run: trivy fs .

@@ -1,0 +1,18 @@
+# Changes here will be overwritten by Copier. Do not edit manually.
+_commit: v0.3.0
+_src_path: https://github.com/sergeiboikov/develop-bootstrap.git
+author_email: 46808009+sergeiboikov@users.noreply.github.com
+author_name: Sergei Boikov
+ci: github
+conventional_commit_hook: false
+docker: false
+languages:
+- typescript
+node_version: '22'
+package_manager: uv
+project_description: 'Quick file editor panel for OpenCode Desktop: tabs, Git gutter
+    with inline diffs, revert, and opening files from chat'
+project_name: quick-file-editor
+python_version: '3.12'
+renovate: false
+size: large
