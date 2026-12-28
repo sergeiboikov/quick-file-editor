@@ -35,7 +35,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "test": "tsc -p gui/tsconfig.json && vitest run"
+    "test": "tsc -p gui && tsc -p test/gui && vitest run"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
