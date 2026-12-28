@@ -1,0 +1,8 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "quick-file-editor"
+name = "Quick File Editor"
+version = "0.0.1"
+contract = "1.22"
+entry = "init.ts"
+description = "Edit project files in tabs, with Git change markers, inline diffs and revert"
+capabilities = ["server-rpc"]
