@@ -1,7 +1,9 @@
 import plugin from "@opencode/plugin";
 import ui from "@opencode/ui";
+import { createCloseDialog } from "./dialog";
 import { addRecent, removeRecent } from "./lib/recent";
 import { callServer, openFailureMessage, RPC_ID } from "./lib/rpc";
+import { type FileVersion, saveFailureMessage, saveTab } from "./lib/save";
 import { restoreScroll } from "./lib/scroll";
 import { closeTab, edited, fileName, type OpenedFile, type Project, Projects, projectKey, type Tab } from "./lib/tabs";
 import { createPicker } from "./picker";
@@ -9,6 +11,7 @@ import { editorView } from "./view/editor";
 import { STRIP_HEIGHT, strip } from "./view/strip";
 
 const PANEL = "main";
+const SAVE_COMMAND = "save";
 
 /** What outlives a hot reload of the plugin. Texts stay in the host's editors, which are matched by their number. */
 interface Saved {
@@ -22,12 +25,13 @@ interface Saved {
 }
 
 export default plugin.defineWindow((ctx) => {
-  const Dialog = ctx.GetService("Dialog");
   const Layout = ctx.GetService("Layout");
   const Server = ctx.GetService("Server");
   const Sessions = ctx.GetService("Sessions");
   const recent = ctx.GetService("Store").Value<Record<string, string[]>>("recent", {});
+  const Toast = ctx.GetService("Toast");
   const changed = ctx.CreateSignal();
+  const askToClose = createCloseDialog(ctx);
   const picker = createPicker(ctx);
   const projects = new Projects<Editor>();
   /** In the order they were created, which is how the host finds them again after a hot reload. */
@@ -87,15 +91,35 @@ export default plugin.defineWindow((ctx) => {
     changed.Fire();
   }
 
+  /** Saves a tab and says so if that failed. Returns whether the file has the text now. */
+  async function save(project: Project<Editor>, tab: Tab<Editor>): Promise<boolean> {
+    const { server, directory } = project;
+    const failure = await saveTab(
+      project,
+      tab,
+      (editor) => editor.Text(),
+      (input) =>
+        callServer<FileVersion>(
+          () => Server.RpcAsync(RPC_ID, "save", input, { server, directory }),
+          (ms) => task.wait(ms / 1000),
+        ),
+    );
+    changed.Fire();
+    if (failure === undefined) return true;
+    Toast.Show({
+      title: `${fileName(tab.file.path)} is not saved`,
+      description: saveFailureMessage(failure),
+      variant: "error",
+    });
+    return false;
+  }
+
   async function close(project: Project<Editor>, tab: Tab<Editor>): Promise<void> {
-    const closed = await closeTab(project, tab, () =>
-      Dialog.ConfirmAsync({
-        title: `Close ${fileName(tab.file.path)} without saving?`,
-        body: "Your changes to this file will be lost.",
-        confirmLabel: "Close without saving",
-        cancelLabel: "Cancel",
-        destructive: true,
-      }),
+    const closed = await closeTab(
+      project,
+      tab,
+      () => askToClose(fileName(tab.file.path)),
+      () => save(project, tab),
     );
     // The host has no way to delete an editor, so at least its text goes.
     if (closed) tab.editor.SetText("");
@@ -134,6 +158,10 @@ export default plugin.defineWindow((ctx) => {
             activate: (tab) => activate(project, tab),
             close: (tab) => close(project, tab),
             add: () => showPicker(project),
+            save: (tab) => {
+              save(project, tab);
+              tab.editor.Focus();
+            },
           }),
           project.active === undefined
             ? ui.col({ w: "full", grow: 1, center: true, gap: 12 }, [
@@ -156,6 +184,24 @@ export default plugin.defineWindow((ctx) => {
     title: "Open Quick File Editor",
     requiresSession: true,
     run: () => Layout.OpenPanel(PANEL),
+  });
+
+  ctx.AddCommand({
+    id: SAVE_COMMAND,
+    title: "Save file in Quick File Editor",
+    bind: "mod+s",
+    editable: true,
+    requiresSession: true,
+    // The palette takes the keyboard from the panel, and the shortcut is only for when the panel has it.
+    hidden: true,
+    enabled: () => Layout.PanelState(PANEL) === "visible",
+    run: () => {
+      const session = Sessions.Routed();
+      if (!session || !Layout.RegionFocused()) return false;
+      const project = projectOf(session.id, session.directory);
+      if (project.active === undefined) return false;
+      return save(project, project.active);
+    },
   });
 
   Sessions.RoutedChanged.Connect((session) => {

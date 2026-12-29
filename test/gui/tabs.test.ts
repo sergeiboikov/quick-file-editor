@@ -90,28 +90,58 @@ describe("edited", () => {
 });
 
 describe("closeTab", () => {
+  const save = vi.fn(async () => true);
+
   it("closes a tab without changes without asking", async () => {
     const project = openAll("a.ts");
-    const confirm = vi.fn(async () => false);
-    await expect(closeTab(project, project.active as Tab<{ text: string }>, confirm)).resolves.toBe(true);
-    expect(confirm).not.toHaveBeenCalled();
+    const ask = vi.fn(async () => "cancel" as const);
+    await expect(closeTab(project, project.active as Tab<{ text: string }>, ask, save)).resolves.toBe(true);
+    expect(ask).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])("with changes, does what the user answers: %s", async (answer) => {
+  it.each([
+    ["discard", true],
+    ["cancel", false],
+  ] as const)("with changes, on %s does not save, closed: %s", async (answer, closes) => {
     const project = openAll("a.ts");
     const tab = project.active as Tab<{ text: string }>;
     edited(tab, "x");
-    await expect(closeTab(project, tab, async () => answer)).resolves.toBe(answer);
-    expect(project.tabs).toEqual(answer ? [] : [tab]);
+    await expect(closeTab(project, tab, async () => answer, save)).resolves.toBe(closes);
+    expect(project.tabs).toEqual(closes ? [] : [tab]);
     expect(tab.dirty).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["is written", true, false, true],
+    ["is not written", false, true, false],
+    ["is edited during the write", true, true, false],
+  ])("on save, when the file %s", async (_, written, dirtyAfter, closes) => {
+    const project = openAll("a.ts");
+    const tab = project.active as Tab<{ text: string }>;
+    edited(tab, "x");
+    const closed = closeTab(
+      project,
+      tab,
+      async () => "save",
+      async () => {
+        tab.dirty = dirtyAfter;
+        return written;
+      },
+    );
+    await expect(closed).resolves.toBe(closes);
+    expect(project.tabs).toEqual(closes ? [] : [tab]);
   });
 
   it("does not close another tab when this one is gone by the time of the answer", async () => {
     const project = openAll("a.ts", "b.ts");
     const tab = project.active as Tab<{ text: string }>;
     edited(tab, "x");
-    const closed = closeTab(project, tab, async () => project.close(tab));
-    await expect(closed).resolves.toBe(false);
+    const ask = async () => {
+      project.close(tab);
+      return "discard" as const;
+    };
+    await expect(closeTab(project, tab, ask, save)).resolves.toBe(false);
     expect(paths(project.tabs)).toEqual(["a.ts"]);
   });
 });

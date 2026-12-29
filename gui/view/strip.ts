@@ -9,18 +9,31 @@ export interface StripActions {
   activate: (tab: Tab<Editor>) => void;
   close: (tab: Tab<Editor>) => void;
   add: () => void;
+  save: (tab: Tab<Editor>) => void;
 }
 
 /** The row of tabs. `ui.tabs` has no close button, so it is built from rows. */
 export function strip(project: Project<Editor>, actions: StripActions): UiNode {
+  const { active } = project;
   return ui.row({ w: "full", h: STRIP_HEIGHT, px: 6, gap: 4, align: "center", shrink: false }, [
     ui.box({ key: "qfe-tabs", grow: 1, minW: 0, scrollX: true }, [
       ui.row(
         { gap: 2, align: "center" },
-        project.tabs.map((tab) => tabButton(tab, tab === project.active, actions)),
+        project.tabs.map((tab) => tabButton(tab, tab === active, actions)),
       ),
     ]),
     ui.iconButton({ key: ADD_KEY, icon: "plus-small", size: "small", label: "Open file", onPress: actions.add }),
+    ...(active === undefined
+      ? []
+      : [
+          ui.button({
+            key: "qfe-save",
+            text: "Save",
+            size: "small",
+            disabled: !active.dirty,
+            onPress: () => actions.save(active),
+          }),
+        ]),
   ]);
 }
 

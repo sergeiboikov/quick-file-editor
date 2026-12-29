@@ -21,6 +21,8 @@ export interface Tab<E> {
   dirty: boolean;
   lines: number;
   scroll: Scroll;
+  /** Settles when the write in progress ends. */
+  saving?: Promise<void> | undefined;
 }
 
 /** The tabs of one project. */
@@ -99,13 +101,24 @@ export function edited(tab: Tab<unknown>, text: string): boolean {
   return changed;
 }
 
-/** Closes a tab, after `confirm` if that would lose changes. Returns whether this call closed it. */
+export type CloseAnswer = "save" | "discard" | "cancel";
+
+/**
+ * Closes a tab. If that would lose changes, `ask` decides, and `save` tells whether the file was written. Returns
+ * whether this call closed the tab.
+ */
 export async function closeTab<E>(
   project: Project<E>,
   tab: Tab<E>,
-  confirm: (tab: Tab<E>) => Promise<boolean>,
+  ask: (tab: Tab<E>) => Promise<CloseAnswer>,
+  save: (tab: Tab<E>) => Promise<boolean>,
 ): Promise<boolean> {
-  if (tab.dirty && !(await confirm(tab))) return false;
+  if (tab.dirty) {
+    const answer = await ask(tab);
+    if (answer === "cancel") return false;
+    // Still changed after a save means the user typed during it.
+    if (answer === "save" && (!(await save(tab)) || tab.dirty)) return false;
+  }
   return project.close(tab);
 }
 
